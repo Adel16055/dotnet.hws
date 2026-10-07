@@ -14,8 +14,13 @@ public sealed class UsersController(UserService service) : ControllerBase
     [HttpPost]
     public async Task<IActionResult> Create(SaveUserRequest request)
     {
-        try { return StatusCode(201, await service.CreateAsync(request)); }
+        UserResponse user;
+        try
+        {
+            user = await service.CreateAsync(request);
+        }
         catch (DuplicateLoginException ex) { return Conflict(new { message = ex.Message }); }
+        return StatusCode(201, user);
     }
 
     [HttpPost("authorize")]
@@ -28,12 +33,13 @@ public sealed class UsersController(UserService service) : ControllerBase
     [HttpPut("{login}")]
     public async Task<IActionResult> Edit(string login, SaveUserRequest request)
     {
+        UserResponse? user;
         try
         {
-            var user = await service.EditAsync(login, request);
-            return user is null ? NotFound() : Ok(user);
+            user = await service.EditAsync(login, request);
         }
         catch (DuplicateLoginException ex) { return Conflict(new { message = ex.Message }); }
+        return user is null ? NotFound() : Ok(user);
     }
 
     [HttpDelete("{login}")]
