@@ -10,3 +10,4 @@ _ReSharper*/
 appsettings.Development.json
 *.log
 .DS_Store
+.env

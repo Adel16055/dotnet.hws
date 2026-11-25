@@ -69,10 +69,10 @@ public sealed class UserRepository(NpgsqlDataSource database)
         return await command.ExecuteNonQueryAsync() == 1;
     }
 
-    public async Task<bool> DeleteAsync(string login)
+    public async Task<bool> DeleteAsync(Guid id)
     {
-        await using var command = database.CreateCommand("DELETE FROM users WHERE lower(login)=lower(@login)");
-        command.Parameters.AddWithValue("login", login);
+        await using var command = database.CreateCommand("DELETE FROM users WHERE id=@id");
+        command.Parameters.AddWithValue("id", id);
         return await command.ExecuteNonQueryAsync() == 1;
     }
 

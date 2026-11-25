@@ -2,4 +2,7 @@
 **/obj
 .git
 .idea
-
+.env
+.env.*
+AuthService
+tests

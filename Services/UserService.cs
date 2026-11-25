@@ -8,6 +8,8 @@ namespace Homework.Services;
 
 public sealed class DuplicateLoginException() : Exception("Пользователь с таким логином уже существует.");
 
+public sealed class UserAccessException() : Exception("Нет доступа к пользователю.");
+
 public sealed class UserService(UserRepository repository, IPasswordHasher<User> hasher, ILogger<UserService> logger)
 {
     public async Task<UserResponse> CreateAsync(SaveUserRequest request)
@@ -41,13 +43,18 @@ public sealed class UserService(UserRepository repository, IPasswordHasher<User>
         return ToResponse(user);
     }
 
-    public async Task<UserResponse?> EditAsync(string login, SaveUserRequest request)
+    public async Task<UserResponse?> EditAsync(string login, SaveUserRequest request, Guid userId)
     {
         var user = await repository.FindAsync(login);
         if (user is null)
         {
             logger.LogWarning("Редактирование невозможно: пользователь не найден.");
             return null;
+        }
+        if (user.Id != userId)
+        {
+            logger.LogWarning("Пользователь {UserId} попытался изменить чужую запись.", userId);
+            throw new UserAccessException();
         }
         user.Login = request.Login;
         user.Name = request.Name.Trim();
@@ -72,9 +79,20 @@ public sealed class UserService(UserRepository repository, IPasswordHasher<User>
         return ToResponse(user);
     }
 
-    public async Task<bool> DeleteAsync(string login)
+    public async Task<bool> DeleteAsync(string login, Guid userId)
     {
-        var deleted = await repository.DeleteAsync(login);
+        var user = await repository.FindAsync(login);
+        if (user is null)
+        {
+            logger.LogWarning("Удаление невозможно: пользователь не найден.");
+            return false;
+        }
+        if (user.Id != userId)
+        {
+            logger.LogWarning("Пользователь {UserId} попытался удалить чужую запись.", userId);
+            throw new UserAccessException();
+        }
+        var deleted = await repository.DeleteAsync(user.Id);
         if (deleted)
             logger.LogInformation("Пользователь удалён.");
         else

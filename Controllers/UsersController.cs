@@ -1,5 +1,6 @@
 using Homework.Contracts;
 using Homework.Services;
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 
 namespace Homework.Controllers;
@@ -23,26 +24,32 @@ public sealed class UsersController(UserService service) : ControllerBase
         return StatusCode(201, user);
     }
 
-    [HttpPost("authorize")]
-    public async Task<IActionResult> Authorize(LoginRequest request)
-    {
-        var user = await service.AuthorizeAsync(request);
-        return user is null ? Unauthorized(new { message = "Неверный логин или пароль." }) : Ok(user);
-    }
-
+    [Authorize]
     [HttpPut("{login}")]
     public async Task<IActionResult> Edit(string login, SaveUserRequest request)
     {
+        var userId = Guid.Parse(User.FindFirst("sub")!.Value);
         UserResponse? user;
         try
         {
-            user = await service.EditAsync(login, request);
+            user = await service.EditAsync(login, request, userId);
         }
         catch (DuplicateLoginException ex) { return Conflict(new { message = ex.Message }); }
+        catch (UserAccessException) { return Forbid(); }
         return user is null ? NotFound() : Ok(user);
     }
 
+    [Authorize]
     [HttpDelete("{login}")]
-    public async Task<IActionResult> Delete(string login) =>
-        await service.DeleteAsync(login) ? NoContent() : NotFound();
+    public async Task<IActionResult> Delete(string login)
+    {
+        var userId = Guid.Parse(User.FindFirst("sub")!.Value);
+        bool deleted;
+        try
+        {
+            deleted = await service.DeleteAsync(login, userId);
+        }
+        catch (UserAccessException) { return Forbid(); }
+        return deleted ? NoContent() : NotFound();
+    }
 }
