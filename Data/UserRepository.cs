@@ -19,6 +19,10 @@ public sealed class UserRepository(NpgsqlDataSource database)
                 updated_date timestamptz NOT NULL
             );
             CREATE UNIQUE INDEX IF NOT EXISTS ux_users_login ON users (lower(login));
+            CREATE TABLE IF NOT EXISTS keycloak_accounts (
+                subject text PRIMARY KEY,
+                user_id uuid NOT NULL UNIQUE REFERENCES users(id) ON DELETE CASCADE
+            );
             """);
         await command.ExecuteNonQueryAsync();
     }
@@ -74,6 +78,27 @@ public sealed class UserRepository(NpgsqlDataSource database)
         await using var command = database.CreateCommand("DELETE FROM users WHERE id=@id");
         command.Parameters.AddWithValue("id", id);
         return await command.ExecuteNonQueryAsync() == 1;
+    }
+
+    public async Task<Guid?> FindKeycloakUserAsync(string subject)
+    {
+        await using var command = database.CreateCommand(
+            "SELECT user_id FROM keycloak_accounts WHERE subject = @subject");
+        command.Parameters.AddWithValue("subject", subject);
+        return (Guid?)await command.ExecuteScalarAsync();
+    }
+
+    public async Task<bool> LinkKeycloakUserAsync(string subject, Guid userId)
+    {
+        await using var command = database.CreateCommand("""
+            INSERT INTO keycloak_accounts (subject, user_id)
+            SELECT @subject, id FROM users WHERE id = @id
+            ON CONFLICT DO NOTHING
+            """);
+        command.Parameters.AddWithValue("subject", subject);
+        command.Parameters.AddWithValue("id", userId);
+        return await command.ExecuteNonQueryAsync() == 1
+            || await FindKeycloakUserAsync(subject) == userId;
     }
 
     private static void AddDate(NpgsqlCommand command, string name, DateTimeOffset? value) =>

@@ -14,11 +14,27 @@ services:
       interval: 3s
       timeout: 3s
       retries: 20
+  keycloak:
+    image: quay.io/keycloak/keycloak:26.8.2
+    command: ["start-dev", "--import-realm"]
+    environment:
+      KC_HOSTNAME: http://localhost:5082
+      KC_HOSTNAME_BACKCHANNEL_DYNAMIC: "true"
+      KC_BOOTSTRAP_ADMIN_USERNAME: admin
+      KC_BOOTSTRAP_ADMIN_PASSWORD: ${KEYCLOAK_ADMIN_PASSWORD:-local-admin-development}
+    ports:
+      - "127.0.0.1:5082:8080"
+    volumes:
+      - ./keycloak/homework-realm.json:/opt/keycloak/data/import/homework-realm.json:ro
+      - keycloak_data:/opt/keycloak/data/h2
   api:
     build: .
     ports:
       - "127.0.0.1:5080:8080"
     environment:
+      Keycloak__Issuer: http://localhost:5082/realms/homework
+      Keycloak__MetadataAddress: http://keycloak:8080/realms/homework/.well-known/openid-configuration
+      Keycloak__AllowHttp: "true"
       ConnectionStrings__Postgres: Host=postgres;Port=5432;Database=homework;Username=adel;Password=${POSTGRES_PASSWORD:-1234}
       Jwt__Key: ${JWT_KEY:?Set JWT_KEY in .env}
       InternalApiKey: ${INTERNAL_API_KEY:?Set INTERNAL_API_KEY in .env}
@@ -37,3 +53,4 @@ services:
       - api
 volumes:
   postgres_data:
+  keycloak_data:

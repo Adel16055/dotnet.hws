@@ -24,7 +24,8 @@ if (Encoding.UTF8.GetByteCount(jwtKey) < 32)
     throw new InvalidOperationException("Ключ JWT должен содержать минимум 32 байта.");
 if (string.IsNullOrWhiteSpace(builder.Configuration["InternalApiKey"]))
     throw new InvalidOperationException("Задайте InternalApiKey.");
-builder.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme).AddJwtBearer(options =>
+var authentication = builder.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme);
+authentication.AddJwtBearer(options =>
 {
     options.MapInboundClaims = false;
     options.TokenValidationParameters = new TokenValidationParameters
@@ -40,9 +41,58 @@ builder.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme).AddJw
         ClockSkew = TimeSpan.Zero
     };
 });
+var keycloakIssuer = builder.Configuration["Keycloak:Issuer"];
+if (!string.IsNullOrWhiteSpace(keycloakIssuer))
+{
+    authentication.AddJwtBearer("Keycloak", options =>
+    {
+        options.MapInboundClaims = false;
+        options.RequireHttpsMetadata = !builder.Configuration.GetValue<bool>("Keycloak:AllowHttp");
+        options.MetadataAddress = builder.Configuration["Keycloak:MetadataAddress"]
+            ?? $"{keycloakIssuer}/.well-known/openid-configuration";
+        options.TokenValidationParameters = new TokenValidationParameters
+        {
+            ValidateIssuer = true,
+            ValidIssuer = keycloakIssuer,
+            ValidateAudience = true,
+            ValidAudience = "homework-users",
+            ValidateLifetime = true,
+            ValidateIssuerSigningKey = true,
+            ValidAlgorithms = [SecurityAlgorithms.RsaSha256],
+            ClockSkew = TimeSpan.Zero
+        };
+        options.Events = new JwtBearerEvents
+        {
+            OnTokenValidated = async context =>
+            {
+                if (context.Principal?.Identity is not System.Security.Claims.ClaimsIdentity identity
+                    || identity.FindFirst("sub") is not { } subject
+                    || string.IsNullOrWhiteSpace(subject.Value)
+                    || identity.FindFirst("typ")?.Value != "Bearer")
+                {
+                    context.Fail("Invalid Keycloak access token.");
+                    return;
+                }
+                identity.RemoveClaim(subject);
+                var repository = context.HttpContext.RequestServices.GetRequiredService<UserRepository>();
+                var userId = await repository.FindKeycloakUserAsync(subject.Value);
+                var claims = new System.Security.Claims.ClaimsIdentity();
+                claims.AddClaim(new("homework:keycloak-subject", subject.Value));
+                if (userId is Guid id)
+                    claims.AddClaim(new("sub", id.ToString()));
+                foreach (var claim in identity.FindAll("homework:keycloak-subject").ToArray())
+                    identity.RemoveClaim(claim);
+                context.Principal.AddIdentity(claims);
+            }
+        };
+    });
+}
 builder.Services.AddAuthorization(options =>
 {
-    options.DefaultPolicy = new Microsoft.AspNetCore.Authorization.AuthorizationPolicyBuilder()
+    var schemes = string.IsNullOrWhiteSpace(keycloakIssuer)
+        ? new[] { JwtBearerDefaults.AuthenticationScheme }
+        : new[] { JwtBearerDefaults.AuthenticationScheme, "Keycloak" };
+    options.DefaultPolicy = new Microsoft.AspNetCore.Authorization.AuthorizationPolicyBuilder(schemes)
         .RequireAuthenticatedUser()
         .RequireAssertion(context => Guid.TryParse(context.User.FindFirst("sub")?.Value, out _))
         .Build();
