@@ -26,7 +26,7 @@ services:
       - "127.0.0.1:5082:8080"
     volumes:
       - ./keycloak/homework-realm.json:/opt/keycloak/data/import/homework-realm.json:ro
-      - keycloak_data:/opt/keycloak/data/h2
+      - keycloak_store:/opt/keycloak/data
   api:
     build: .
     ports:
@@ -53,4 +53,4 @@ services:
       - api
 volumes:
   postgres_data:
-  keycloak_data:
+  keycloak_store:
